@@ -1,26 +1,26 @@
-import io.qameta.allure.Step;
+
 import io.restassured.response.Response;
-import org.junit.Test;
+import org.example.RegisterUserRequest;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
-import static io.restassured.RestAssured.given;
 
 public class CreateUserTest extends BaseTest {
 
-    private String requestBody;
-    private String expectedMessage;
 
     @Test
-    @Step("Создание пользователя")
+    @DisplayName("Создание пользователя")
     public void createUniqueUser() {
-        String email = randomEmail();
-        String password = randomPassword();
-        String name = randomName();
+        RegisterUserRequest request = new RegisterUserRequest(randomEmail(), randomPassword(), randomName());
 
-        Response response = registerUser(email, password, name);
+        Response response = userApi.registerUser(request);
 
-        this.token = response.path("accessToken");
         response.then().statusCode(200);
+        this.token = response.path("accessToken");
 
         Boolean success = response.path("success");
         String responseName = response.path("user.name");
@@ -33,45 +33,43 @@ public class CreateUserTest extends BaseTest {
 
 
     @Test
-    @Step("Попытка создания уже зарегистрированного пользователя")
+    @DisplayName("Попытка создания уже зарегистрированного пользователя")
     public void createUserWhoIsAlreadyRegistered() {
-        String email = randomEmail();
-        String password = randomPassword();
-        String name = randomName();
+        RegisterUserRequest request = new RegisterUserRequest(randomEmail(), randomPassword(), randomName());
 
-        Response firstUser = registerUser(email, password, name);
-        this.token = firstUser.path("accessToken"); // теперь @After его удалит
+
+        Response firstUser = userApi.registerUser(request);
         firstUser.then().statusCode(200);
+        this.token = firstUser.path("accessToken");
 
-        given()
-                .contentType("application/json")
-                .body(String.format("{\"email\":\"%s\",\"password\":\"%s\",\"name\":\"%s\"}",
-                        email, password, name))
-                .post(CREATE_USER_API)
-                .then()
+        Response secondUser = userApi.registerUser(request);
+
+        secondUser.then()
                 .statusCode(403)
                 .body("success", is(false))
                 .body("message", is("User already exists"));
     }
 
-    @Test
-    @Step("Создание пользователя без одного из обязательных полей")
-    public void createUserWithoutOneRequiredField() {
-        String[][] missingFieldsData = {
-                {"{\"password\":\"" + randomPassword() + "\",\"name\":\"" + randomName() + "\"}"},
-                {"{\"email\":\"" + randomEmail() + "\",\"name\":\"" + randomName() + "\"}"},
-                {"{\"email\":\"" + randomEmail() + "\",\"password\":\"" + randomPassword() + "\"}"}
-        };
 
-        for (String[] row : missingFieldsData) {
-            given()
-                    .contentType("application/json")
-                    .body(row[0])
-                    .post(CREATE_USER_API)
-                    .then()
-                    .statusCode(403)
-                    .body("success", is(false))
-                    .body("message", is("Email, password and name are required fields"));
-        }
+
+    @ParameterizedTest(name = "Отсутствует обязательное поле")
+    @CsvSource(value = {
+            "null, 'pass123', 'John'",
+            "'test@mail.com', null, 'John'",
+            "'test@mail.com', 'pass123', null"
+    }, nullValues = "null")
+    @DisplayName("Создание пользователя без одного из обязательных полей")
+    public void createUserWithoutOneRequiredField(String email, String password, String name) {
+
+
+        RegisterUserRequest request = new RegisterUserRequest(email, password, name);
+
+        Response response = userApi.registerUser(request);
+
+        response.then()
+                .statusCode(403)
+                .body("success", is(false))
+                .body("message", is("Email, password and name are required fields"));
+
     }
 }

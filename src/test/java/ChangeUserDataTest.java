@@ -1,30 +1,29 @@
-import io.qameta.allure.Step;
+
 import io.restassured.response.Response;
-import org.junit.Test;
+import org.example.RegisterUserRequest;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
 import static org.assertj.core.api.Assertions.assertThat;
-import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
+
 
 public class ChangeUserDataTest extends BaseTest {
-
-
     @Test
-    @Step("Изменение данных у авторизованного пользователя")
+    @DisplayName("Изменение данных у авторизованного пользователя")
     public void changeClientDataWhenAuthorized() {
+        RegisterUserRequest registerRequest = new RegisterUserRequest(randomEmail(), randomPassword(), randomName());
+        Response registerResponse = userApi.registerUser(registerRequest);
+
+        registerResponse.then().statusCode(200);
+
+        this.token = registerResponse.path("accessToken");
+        System.out.println("ПОЛУЧЕННЫЙ ТОКЕН: " + this.token);
+
         String newEmail = randomEmail();
         String newName = randomName();
 
-        String body = String.format("{\"email\":\"%s\",\"name\":\"%s\"}", newEmail, newName);
-
-        createUserAndGetToken();
-
-        Response response = given()
-                .header("Authorization", token)
-                .contentType("application/json")
-                .body(body)
-                .patch(CHANGE_CLIENT_DATA_API)
-                .then()
-                .statusCode(200)
-                .extract().response();
+        Response response = userApi.changeUserData(this.token, newEmail, newName);
 
         Boolean success = response.path("success");
         String email = response.path("user.email");
@@ -33,29 +32,20 @@ public class ChangeUserDataTest extends BaseTest {
         assertThat(email).isEqualTo(newEmail);
         assertThat(name).isEqualTo(newName);
         assertThat(success).isTrue();
-
     }
 
     @Test
-    @Step("Изменение данных у неавторизованного пользователя")
+    @DisplayName("Изменение данных у неавторизованного пользователя")
     public void changeClientDataWhenNotAuthorized() {
         String newEmail = randomEmail();
         String newName = randomName();
 
-        String body = String.format("{\"email\":\"%s\",\"name\":\"%s\"}", newEmail, newName);
+        Response response = userApi.changeUserDataWithoutAuth(newEmail, newName);
 
-        Response response = given()
-                .contentType("application/json")
-                .body(body)
-                .patch(CHANGE_CLIENT_DATA_API)
-                .then()
+        response.then()
                 .statusCode(401)
-                .extract().response();
-
-        Boolean success = response.path("success");
-        String message = response.path("message");
-
-        assertThat(message).isEqualTo("You should be authorised");
-        assertThat(success).isFalse();
+                .body("success", is(false))
+                .body("message", is("You should be authorised"));
     }
+
 }

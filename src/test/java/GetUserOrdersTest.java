@@ -1,76 +1,56 @@
-import io.qameta.allure.Step;
 import io.restassured.response.Response;
-import org.junit.Test;
+import org.example.CreateOrderRequest;
+import org.example.RegisterUserRequest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.DisplayName;
+import java.util.Collections;
 import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
-import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.is;
 
 public class GetUserOrdersTest extends BaseTest {
 
-    private String token;
-
-    public String getIngredients() {
-        Response response = given()
-                .contentType("application/json")
-                .get(GET_INGREDIENTS_API)
-                .then()
-                .extract().response();
-
-        String ingredient = response.path("data[0]._id");
-        return ingredient;
-    }
-
-    private Integer createOrder() {
-        String body = "{\n" +
-                "  \"ingredients\": [\"" + getIngredients() + "\"]\n" +
-                "}";
-
-        Response response = given()
-                .header("Authorization", token)
-                .contentType("application/json")
-                .body(body)
-                .post(CREATE_ORDER_API)
-                .then()
-                .statusCode(200)
-                .extract()
-                .response();
-
-        return response.path("order.number");
-    }
 
     @Test
-    @Step("Получение списка заказов у авторизованного пользователя")
+    @DisplayName("Получение списка заказов у авторизованного пользователя")
     public void getUserOrdersWhenAuthorized() {
-        token = createUserAndGetToken();
-        Integer first = createOrder();
-        Integer second = createOrder();
+        RegisterUserRequest registerRequest = new RegisterUserRequest(randomEmail(), randomPassword(), randomName());
+        Response registerResponse = userApi.registerUser(registerRequest);
+        registerResponse.then().statusCode(200);
+        this.token = registerResponse.path("accessToken");
 
-        Response response = given()
-                .header("Authorization", token)
-                .get(GET_USER_ORDERS_API)   // константа с эндпоинтом из документации
-                .then()
+        String ingredientId = ingredientApi.getFirstIngredientId();
+        CreateOrderRequest orderRequest = new CreateOrderRequest(Collections.singletonList(ingredientId));
+
+        Response order1Response = orderApi.createOrder(this.token, orderRequest);
+        order1Response.then().statusCode(200);
+        Integer firstOrderNumber = order1Response.path("order.number");
+
+        Response order2Response = orderApi.createOrder(this.token, orderRequest);
+        order2Response.then().statusCode(200);
+        Integer secondOrderNumber = order2Response.path("order.number");
+
+        Response ordersResponse = orderApi.getUserOrders(this.token);
+
+        ordersResponse.then()
                 .statusCode(200)
-                .body("success", is(true))
-                .extract()
-                .response();
+                .body("success", is(true));
 
-        List<Integer> numbers = response.jsonPath().getList("orders.number");
-        assertThat(numbers).contains(first, second);
+        List<Integer> orderNumbers = ordersResponse.jsonPath().getList("orders.number");
+        assertThat(orderNumbers).contains(firstOrderNumber, secondOrderNumber);
     }
 
     @Test
-    @Step("Получение списка заказов у неавторизованного пользователя")
+    @DisplayName("Получение списка заказов у неавторизованного пользователя")
     public void getUserOrdersWhenNotAuthorized() {
-        Response response = given()
-                .get(GET_USER_ORDERS_API)
-                .then()
-                .statusCode(401)
-                .extract().response();
+        Response response = orderApi.getUserOrdersWithoutAuth();
+
 
         Boolean success = response.path("success");
         String message = response.path("message");
 
+        response.then()
+                .statusCode(401);
         assertThat(success).isFalse();
         assertThat(message).isEqualTo("You should be authorised");
 

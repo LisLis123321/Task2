@@ -1,56 +1,56 @@
-import io.qameta.allure.Step;
-import io.restassured.response.Response;
-import org.junit.After;
-import org.junit.Test;
 
-import static io.restassured.RestAssured.given;
+import io.restassured.response.Response;
+import org.example.LoginUserRequest;
+import org.example.RegisterUserRequest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.hamcrest.Matchers.*;
 
 public class UserLoginTest extends BaseTest {
 
+
     @Test
-    @Step("Логин по зарегистрированным пользователем")
-
+    @DisplayName("Логин по зарегистрированным пользователем")
     public void loginOnCreateUser() {
-        String email = randomEmail();
-        String password = randomPassword();
-        String name = randomName();
+        RegisterUserRequest registerRequest = new RegisterUserRequest(randomEmail(), randomPassword(), randomName());
+        Response registerResponse = userApi.registerUser(registerRequest);
+        registerResponse.then().statusCode(200);
+        this.token = registerResponse.path("accessToken");
 
-        Response register = registerUser(email, password, name);
-        this.token = register.path("accessToken"); // для очистки в @After
-        register.then().statusCode(200);
+        LoginUserRequest loginRequest = new LoginUserRequest(registerRequest.getEmail(), registerRequest.getPassword());
+        Response loginResponse = userApi.loginUser(loginRequest);
 
-        loginUser(email, password)
-                .then()
+        loginResponse.then()
                 .statusCode(200)
                 .body("success", is(true))
-                .body("user.email", equalTo(email))
-                .body("user.name", equalTo(name));
+                .body("user.email", is(registerRequest.getEmail()))
+                .body("user.name", is(registerRequest.getName()));
     }
-    @Test
-    @Step("Логин с некорректными логин/паролем пользователя")
-    public void loginWithIncorrectLoginOrPassword() {
-        String email = randomEmail();
-        String password = randomPassword();
 
-        Response register = registerUser(email, password, randomName());
-        this.token = register.path("accessToken");
-        register.then().statusCode(200);
 
-        String[][] incorrectData = {
-                {"{\"email\":\"" + email + "\",\"password\":\"wrong-password-123\"}"},
-                {"{\"email\":\"" + randomEmail() + "\",\"password\":\"" + password + "\"}"}
-        };
+    @ParameterizedTest(name = "Некорректные данные")
+    @ValueSource(strings = {"Неверный пароль", "Неверный email"})
+    @DisplayName("Логин с некорректными логином или паролем")
+    public void loginWithIncorrectLoginOrPassword(String testCase) {
+        String validEmail = randomEmail();
+        String validPassword = randomPassword();
+        RegisterUserRequest registerRequest = new RegisterUserRequest(validEmail, validPassword, randomName());
 
-        for (String[] row : incorrectData) {
-            given()
-                    .contentType("application/json")
-                    .body(row[0])
-                    .post(LOGIN_USER_API)
-                    .then()
-                    .statusCode(401)
-                    .body("success", is(false))
-                    .body("message", is("email or password are incorrect"));
-        }
+        Response registerResponse = userApi.registerUser(registerRequest);
+        registerResponse.then().statusCode(200);
+        this.token = registerResponse.path("accessToken");
+
+        String loginEmail = "Неверный email".equals(testCase) ? "fake-email@test.com" : validEmail;
+        String loginPassword = "Неверный пароль".equals(testCase) ? "wrong-password-123" : validPassword;
+
+        LoginUserRequest loginRequest = new LoginUserRequest(loginEmail, loginPassword);
+        Response loginResponse = userApi.loginUser(loginRequest);
+
+        loginResponse.then()
+                .statusCode(401)
+                .body("success", is(false))
+                .body("message", is("email or password are incorrect"));
     }
 }
